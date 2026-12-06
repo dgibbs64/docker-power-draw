@@ -1,8 +1,12 @@
-# docker-power-draw
+# Power Draw Docker Image
 
-Containerised CPU, memory, and GPU power draw workload.
+<p align="center">
+<a href="https://github.com/dgibbs64/docker-power-draw/actions"><img alt="GitHub Workflow Status" src="https://img.shields.io/github/actions/workflow/status/dgibbs64/docker-power-draw/action-docker-publish.yml?style=flat-square"></a>
+<a href="https://github.com/dgibbs64/docker-power-draw/blob/main/LICENSE.md"><img src="https://img.shields.io/github/license/dgibbs64/docker-power-draw?style=flat-square" alt="MIT License"></a></p>
 
-It is built to burn electricity on purpose, for example while an energy tariff pays you to use power. This image runs up to three types of load simultaneously:
+## About
+
+Containerised CPU, memory, and GPU power draw workload. It is built to burn electricity on purpose, for example while an energy tariff pays you to use power. This image runs up to three types of load simultaneously:
 
 - CPU load via `stress-ng` (all cores by default)
 - Memory load via `stress-ng` (25% of RAM by default)
@@ -10,7 +14,7 @@ It is built to burn electricity on purpose, for example while an energy tariff p
 
 Every load runs at the lowest CPU priority (`nice 19`), so other services on the host still get the CPU when they need it.
 
-## What It Does
+### What It Does
 
 At startup, the container:
 
@@ -21,30 +25,31 @@ At startup, the container:
 
 Each load can be turned off with an environment variable. If no supported GPU path is available, the GPU load is skipped and CPU and memory load still run.
 
-## Build
+## Tags
 
-```bash
-docker build -t docker-power-draw .
-```
+Images are published to `ghcr.io/dgibbs64/docker-power-draw`:
 
-## Run
+- `latest`: the current `main` branch, rebuilt weekly for base image security updates
+- `sha-<commit>`: a specific commit
+
+## Usage
 
 Minimal run (CPU and memory load only):
 
 ```bash
-docker run --rm --name power-draw docker-power-draw
+docker run --rm --name power-draw ghcr.io/dgibbs64/docker-power-draw
 ```
 
 With Intel or AMD GPU (VAAPI/QSV):
 
 ```bash
-docker run --rm --name power-draw --device /dev/dri docker-power-draw
+docker run --rm --name power-draw --device /dev/dri ghcr.io/dgibbs64/docker-power-draw
 ```
 
 With NVIDIA GPU (requires `nvidia-container-toolkit` on the host):
 
 ```bash
-docker run --rm --name power-draw --gpus all docker-power-draw
+docker run --rm --name power-draw --gpus all ghcr.io/dgibbs64/docker-power-draw
 ```
 
 CPU only, leaving two cores free:
@@ -54,10 +59,10 @@ docker run --rm --name power-draw \
   -e CPU_WORKERS=$(($(nproc) - 2)) \
   -e MEM_LOAD=false \
   -e GPU_LOAD=false \
-  docker-power-draw
+  ghcr.io/dgibbs64/docker-power-draw
 ```
 
-## Docker Compose
+### Docker Compose
 
 A `docker-compose.yml` is included. By default it passes `/dev/dri` for Intel/AMD hosts.
 For NVIDIA hosts, remove the `devices` block and uncomment the `deploy` section in the file.
@@ -110,3 +115,9 @@ Once installed, pass `--gpus all` (CLI) or uncomment the `deploy` block in `dock
 
 - Stops all background `ffmpeg` and `stress-ng` processes
 - Waits for child processes and exits cleanly
+
+## Building the image
+
+```bash
+docker build -t docker-power-draw .
+```

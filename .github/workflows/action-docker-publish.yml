@@ -1,38 +1,70 @@
 name: Docker Publish
-
 on:
   workflow_dispatch:
   push:
     branches:
       - main
-    paths-ignore:
-      - "**.md"
     tags:
       - "v*"
+    paths:
+      - Dockerfile
+      - docker-entrypoint.sh
+      - .github/workflows/action-docker-publish.yml
+  pull_request:
+    paths:
+      - Dockerfile
+      - docker-entrypoint.sh
+      - .github/workflows/action-docker-publish.yml
+  schedule:
+    - cron: "0 3 * * 6"
 
-permissions:
-  contents: read
-  packages: write
+permissions: {}
 
 jobs:
   docker-publish:
     name: Build and Publish Image
     runs-on: ubuntu-latest
-
+    permissions:
+      packages: write
+      contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
+      - name: Build for testing
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: power-draw:test
+
+      - name: Smoke test
+        run: |
+          docker run -d --name power-draw-test \
+            -e CPU_WORKERS=1 -e MEM_PERCENT=5 -e GPU_LOAD=false power-draw:test
+          for _ in $(seq 1 15); do
+            docker logs power-draw-test 2>&1 | grep -q "Load summary" && break
+            sleep 1
+          done
+          docker logs power-draw-test
+          docker top power-draw-test | grep -q "stress-ng-cpu"
+          docker top power-draw-test | grep -q "stress-ng-vm"
+          docker stop power-draw-test
+          [[ "$(docker inspect -f '{{.State.ExitCode}}' power-draw-test)" == "0" ]]
+
       - name: Login to GitHub Container Registry
+        if: github.event_name != 'pull_request'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Extract metadata (tags, labels)
+      - name: Extract metadata (tags, labels) for Docker
         id: meta
         uses: docker/metadata-action@v6
         with:
@@ -44,11 +76,12 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
 
       - name: Build and push
+        if: github.event_name != 'pull_request'
         uses: docker/build-push-action@v7
         with:
           context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max

@@ -1,8 +1,19 @@
 FROM ubuntu:26.04
 
-ENV DEBIAN_FRONTEND=noninteractive
+ARG DEBIAN_FRONTEND=noninteractive
 
-RUN apt-get update \
+LABEL maintainer="Daniel Gibbs <me@danielgibbs.co.uk>" \
+  org.opencontainers.image.title="Power Draw" \
+  org.opencontainers.image.description="CPU, memory and GPU load generator for drawing power on purpose" \
+  org.opencontainers.image.url="https://github.com/dgibbs64/docker-power-draw" \
+  org.opencontainers.image.source="https://github.com/dgibbs64/docker-power-draw" \
+  org.opencontainers.image.vendor="dgibbs64" \
+  org.opencontainers.image.licenses="MIT"
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+RUN echo "**** Install load generators ****" \
+  && apt-get update \
   && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
@@ -13,10 +24,12 @@ RUN apt-get update \
     pciutils \
     stress-ng \
     vainfo \
-  && apt-get clean && rm -rf /var/lib/apt/lists/*
+  && apt-get -y autoremove \
+  && apt-get -y clean \
+  && rm -rf /usr/share/man /usr/share/doc /usr/share/info /usr/share/lintian /usr/share/locale/* \
+  && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
-WORKDIR /loadburner
+COPY docker-entrypoint.sh /docker-entrypoint.sh
+RUN chmod +x /docker-entrypoint.sh
 
-COPY --chmod=755 start.sh /loadburner/start.sh
-
-CMD ["/loadburner/start.sh"]
+ENTRYPOINT ["/docker-entrypoint.sh"]
