@@ -1,64 +1,68 @@
-# docker-power-draw
+# Power Draw Docker Image
 
-Containerised CPU, memory, and GPU power draw workload with optional BOINC attachment.
+<p align="center">
+<a href="https://github.com/dgibbs64/docker-power-draw/actions"><img alt="GitHub Workflow Status" src="https://img.shields.io/github/actions/workflow/status/dgibbs64/docker-power-draw/action-docker-publish.yml?style=flat-square"></a>
+<a href="https://github.com/dgibbs64/docker-power-draw/blob/main/LICENSE.md"><img src="https://img.shields.io/github/license/dgibbs64/docker-power-draw?style=flat-square" alt="MIT License"></a></p>
 
-This image runs up to four types of load simultaneously:
+## About
 
-- BOINC client (optional project or account-manager attachment)
-- CPU load via `stress-ng` (all cores)
-- Memory load via `stress-ng` (80% RAM)
+Containerised CPU, memory, and GPU power draw workload. It is built to burn electricity on purpose, for example while an energy tariff pays you to use power. This image runs up to three types of load simultaneously:
+
+- CPU load via `stress-ng` (all cores by default)
+- Memory load via `stress-ng` (25% of RAM by default)
 - GPU hardware-accelerated video transcode loop via `ffmpeg` (when supported hardware is available)
 
-## What It Does
+Every load runs at the lowest CPU priority (`nice 19`), so other services on the host still get the CPU when they need it.
+
+### What It Does
 
 At startup, the container:
 
-1. Starts the BOINC client.
-2. Optionally attaches BOINC using environment variables.
-3. Starts CPU load across all cores with `stress-ng`.
-4. Starts memory load using 80% of available RAM with `stress-ng`.
-5. Detects GPU type and encoder support, then starts a hardware-accelerated `ffmpeg` transcode loop when possible.
-6. Prints a load summary (BOINC / CPU / Memory / GPU status).
+1. Starts CPU load with `stress-ng`.
+2. Starts memory load with `stress-ng`.
+3. Detects the GPU vendor and encoder support, then starts a hardware-accelerated `ffmpeg` transcode loop when possible.
+4. Prints a load summary (CPU / Memory / GPU status).
 
-If no supported GPU path is available, the GPU load is skipped and CPU and memory load still run.
+Each load can be turned off with an environment variable. If no supported GPU path is available, the GPU load is skipped and CPU and memory load still run.
 
-## Build
+## Tags
 
-```bash
-docker build -t docker-power-draw .
-```
+Images are published to `ghcr.io/dgibbs64/docker-power-draw`:
 
-## Run
+- `latest`: the current `main` branch, rebuilt weekly for base image security updates
+- `sha-<commit>`: a specific commit
+
+## Usage
 
 Minimal run (CPU and memory load only):
 
 ```bash
-docker run --rm --name power-draw docker-power-draw
+docker run --rm --name power-draw ghcr.io/dgibbs64/docker-power-draw
 ```
 
 With Intel or AMD GPU (VAAPI/QSV):
 
 ```bash
-docker run --rm --name power-draw --device /dev/dri docker-power-draw
+docker run --rm --name power-draw --device /dev/dri ghcr.io/dgibbs64/docker-power-draw
 ```
 
 With NVIDIA GPU (requires `nvidia-container-toolkit` on the host):
 
 ```bash
-docker run --rm --name power-draw --gpus all docker-power-draw
+docker run --rm --name power-draw --gpus all ghcr.io/dgibbs64/docker-power-draw
 ```
 
-With BOINC project attachment:
+CPU only, leaving two cores free:
 
 ```bash
 docker run --rm --name power-draw \
-  --device /dev/dri \
-  -e BOINC_PROJECT_URL=https://www.worldcommunitygrid.org \
-  -e BOINC_ACCOUNT_KEY=YOUR_KEY \
-  docker-power-draw
+  -e CPU_WORKERS=$(($(nproc) - 2)) \
+  -e MEM_LOAD=false \
+  -e GPU_LOAD=false \
+  ghcr.io/dgibbs64/docker-power-draw
 ```
 
-## Docker Compose
+### Docker Compose
 
 A `docker-compose.yml` is included. By default it passes `/dev/dri` for Intel/AMD hosts.
 For NVIDIA hosts, remove the `devices` block and uncomment the `deploy` section in the file.
@@ -69,37 +73,35 @@ docker compose up -d
 
 ## Environment Variables
 
-BOINC attachment precedence (first match wins):
+| Variable      | Default      | Description                                                                            |
+| ------------- | ------------ | -------------------------------------------------------------------------------------- |
+| `CPU_LOAD`    | `true`       | Run the CPU load                                                                       |
+| `CPU_WORKERS` | `0`          | Number of `stress-ng` CPU workers; `0` uses every core                                 |
+| `CPU_METHOD`  | `matrixprod` | `stress-ng` CPU method; `matrixprod` is one of the most power-hungry                   |
+| `MEM_LOAD`    | `true`       | Run the memory load                                                                    |
+| `MEM_PERCENT` | `25`         | Percentage of RAM the memory load uses                                                 |
+| `GPU_LOAD`    | `true`       | Run the GPU transcode load                                                             |
+| `VIDEO_URL`   | (empty)      | Download a video file to use as the encode source instead of the default synthetic one |
 
-1. `BOINC_PROJECT_URL` + `BOINC_ACCOUNT_KEY` attach to a single specific project
-2. `BOINC_ACCT_MGR_EMAIL` + `BOINC_ACCT_MGR_PASSWORD` attach via an account manager. The manager URL is set by `BOINC_ACCT_MGR_URL` (default `https://bam.boincstats.com`). The legacy `BOINC_BAM_EMAIL` / `BOINC_BAM_PASSWORD` names still work as the credentials.
-3. `BOINC_DEFAULT_KEY` attach to World Community Grid
-4. If none are set, BOINC idles
+Boolean variables accept `true`/`false`, `yes`/`no`, `on`/`off` or `1`/`0`.
 
-Account manager URLs for `BOINC_ACCT_MGR_URL`:
-
-- BAM! (BOINCstats): `https://bam.boincstats.com` (default)
-- Science United: `https://scienceunited.org`
-- GridRepublic: `https://www.gridrepublic.org`
-
-With Science United, you choose science areas on the website and it assigns projects for you automatically.
-
-GPU video source:
-
-- `VIDEO_URL` (optional) — download a video file to use as the encode source instead of the default synthetic source
+Memory adds only a few watts, and a high `MEM_PERCENT` on a host running other services can push them into swap or trigger the OOM killer. Raise it with care.
 
 ## GPU Behaviour
 
+The GPU vendor is read from the render device in `/sys/class/drm`, which works inside containers where `lspci` shows nothing. `lspci` is used as a fallback.
+
 The script attempts GPU load in this order:
 
-1. Intel iGPU — Quick Sync (`h264_qsv`, preset `veryslow`, 40 Mbps), falling back to VAAPI if QSV is unavailable at runtime
-2. NVIDIA — NVENC (`h264_nvenc`, preset `p7`, 40 Mbps); detected via `lspci`, `/dev/nvidia*` device nodes, or `nvidia-smi`
-3. AMD — VAAPI (`h264_vaapi`, 40 Mbps)
-4. Generic VAAPI fallback when `/dev/dri` is present but the vendor is not identified
+1. Intel: Quick Sync (`h264_qsv`, preset `veryslow`, 40 Mbps), falling back to VAAPI if QSV is unavailable at runtime
+2. NVIDIA: NVENC (`h264_nvenc`, preset `p7`, 40 Mbps); detected via the render device, `/dev/nvidia*` device nodes, or `nvidia-smi`
+3. AMD or unidentified vendor: VAAPI (`h264_vaapi`, 40 Mbps) when `/dev/dri` is present
 
-If no supported GPU path is available, the GPU load is skipped silently.
+If no supported GPU path is available, the GPU load is skipped.
 
-The default video source is a synthetic 1080p60 stream generated by `ffmpeg`'s `lavfi` filter — no download required, no disk I/O, and consistent load regardless of network availability. Set `VIDEO_URL` to use a real file instead.
+Video encoding uses the GPU's dedicated media engine, so it adds less power draw than a full 3D or compute load would.
+
+The default video source is a synthetic 1080p60 stream generated by `ffmpeg`'s `lavfi` filter: no download required, no disk I/O, and consistent load regardless of network availability. Set `VIDEO_URL` to use a real file instead. It is saved to `/data/test.mp4`; mount a volume at `/data` to keep it between restarts.
 
 ## NVIDIA Setup
 
@@ -112,11 +114,10 @@ Once installed, pass `--gpus all` (CLI) or uncomment the `deploy` block in `dock
 `Ctrl+C` (SIGINT) and SIGTERM are trapped for a graceful exit:
 
 - Stops all background `ffmpeg` and `stress-ng` processes
-- Sends `boinccmd --quit`
 - Waits for child processes and exits cleanly
 
-## Exposed Port
+## Building the image
 
-- `31416` (BOINC RPC, optional)
-
-The container exposes this port in the image metadata, but you only need to publish it with `-p` if you want host access to the BOINC RPC interface.
+```bash
+docker build -t docker-power-draw .
+```
