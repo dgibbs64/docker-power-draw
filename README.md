@@ -1,6 +1,7 @@
 # Power Draw Docker Image
 
 <p align="center">
+<a href="https://hub.docker.com/r/dgibbs/power-draw"><img src="https://img.shields.io/docker/pulls/dgibbs/power-draw.svg?style=flat-square&amp;logo=docker&amp;logoColor=white" alt="Docker Pulls"></a>
 <a href="https://github.com/dgibbs64/docker-power-draw/actions"><img alt="GitHub Workflow Status" src="https://img.shields.io/github/actions/workflow/status/dgibbs64/docker-power-draw/action-docker-publish.yml?style=flat-square"></a>
 <a href="https://github.com/dgibbs64/docker-power-draw/blob/main/LICENSE.md"><img src="https://img.shields.io/github/license/dgibbs64/docker-power-draw?style=flat-square" alt="MIT License"></a></p>
 
@@ -12,7 +13,12 @@ The main use is soaking up power while it is free or cheap. Dynamic tariffs such
 
 Every load runs at the lowest CPU priority (`nice 19`), so other services on the host still get the CPU when they need it.
 
-The image is built on Ubuntu 26.04 for `amd64`, rebuilt weekly for base image security updates, and published to [GitHub Container Registry](https://github.com/dgibbs64/docker-power-draw/pkgs/container/docker-power-draw).
+The image is built on Ubuntu 26.04 for `amd64`, rebuilt weekly for base image security updates, and published to [Docker Hub](https://hub.docker.com/r/dgibbs/power-draw) and [GitHub Container Registry](https://github.com/dgibbs64/docker-power-draw/pkgs/container/docker-power-draw):
+
+```text
+dgibbs/power-draw
+ghcr.io/dgibbs64/docker-power-draw
+```
 
 ## Tags
 
@@ -26,13 +32,13 @@ The image is built on Ubuntu 26.04 for `amd64`, rebuilt weekly for base image se
 CPU and memory load only:
 
 ```bash
-docker run -d --name power-draw ghcr.io/dgibbs64/docker-power-draw:latest
+docker run -d --name power-draw dgibbs/power-draw:latest
 ```
 
 Add `--device /dev/dri` for an Intel or AMD GPU, or `--gpus all` for an NVIDIA GPU (see [GPU Load](#gpu-load)):
 
 ```bash
-docker run -d --name power-draw --device /dev/dri ghcr.io/dgibbs64/docker-power-draw:latest
+docker run -d --name power-draw --device /dev/dri dgibbs/power-draw:latest
 ```
 
 Stop it when you're done:
@@ -46,7 +52,7 @@ docker stop power-draw && docker rm power-draw
 ```yaml
 services:
   power-draw:
-    image: ghcr.io/dgibbs64/docker-power-draw:latest
+    image: dgibbs/power-draw:latest
     container_name: power-draw
     pull_policy: always
     restart: unless-stopped
