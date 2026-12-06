@@ -6,118 +6,124 @@
 
 ## About
 
-Containerised CPU, memory, and GPU power draw workload. It is built to burn electricity on purpose, for example while an energy tariff pays you to use power. This image runs up to three types of load simultaneously:
+A container that uses electricity on purpose. It loads the CPU, memory and GPU of the host it runs on, and stops cleanly when the container is stopped.
 
-- CPU load via `stress-ng` (all cores by default)
-- Memory load via `stress-ng` (25% of RAM by default)
-- GPU hardware-accelerated video transcode loop via `ffmpeg` (when supported hardware is available)
+The main use is soaking up power while it is free or cheap. Dynamic tariffs such as Octopus Agile sometimes have negative prices, so you are paid to use electricity, and a few idle servers can turn that into a few hundred extra watts. It also works as a quick burn-in or thermal test.
 
 Every load runs at the lowest CPU priority (`nice 19`), so other services on the host still get the CPU when they need it.
 
-### What It Does
-
-At startup, the container:
-
-1. Starts CPU load with `stress-ng`.
-2. Starts memory load with `stress-ng`.
-3. Detects the GPU vendor and encoder support, then starts a hardware-accelerated `ffmpeg` transcode loop when possible.
-4. Prints a load summary (CPU / Memory / GPU status).
-
-Each load can be turned off with an environment variable. If no supported GPU path is available, the GPU load is skipped and CPU and memory load still run.
+The image is built on Ubuntu 26.04 for `amd64`, rebuilt weekly for base image security updates, and published to [GitHub Container Registry](https://github.com/dgibbs64/docker-power-draw/pkgs/container/docker-power-draw).
 
 ## Tags
 
-Images are published to `ghcr.io/dgibbs64/docker-power-draw`:
-
-- `latest`: the current `main` branch, rebuilt weekly for base image security updates
-- `sha-<commit>`: a specific commit
+| Tag(s)         | Contents                         |
+| -------------- | -------------------------------- |
+| `latest`       | The current `main` branch        |
+| `sha-<commit>` | The image built from that commit |
 
 ## Usage
 
-Minimal run (CPU and memory load only):
+CPU and memory load only:
 
 ```bash
-docker run --rm --name power-draw ghcr.io/dgibbs64/docker-power-draw
+docker run -d --name power-draw ghcr.io/dgibbs64/docker-power-draw:latest
 ```
 
-With Intel or AMD GPU (VAAPI/QSV):
+Add `--device /dev/dri` for an Intel or AMD GPU, or `--gpus all` for an NVIDIA GPU (see [GPU Load](#gpu-load)):
 
 ```bash
-docker run --rm --name power-draw --device /dev/dri ghcr.io/dgibbs64/docker-power-draw
+docker run -d --name power-draw --device /dev/dri ghcr.io/dgibbs64/docker-power-draw:latest
 ```
 
-With NVIDIA GPU (requires `nvidia-container-toolkit` on the host):
+Stop it when you're done:
 
 ```bash
-docker run --rm --name power-draw --gpus all ghcr.io/dgibbs64/docker-power-draw
-```
-
-CPU only, leaving two cores free:
-
-```bash
-docker run --rm --name power-draw \
-  -e CPU_WORKERS=$(($(nproc) - 2)) \
-  -e MEM_LOAD=false \
-  -e GPU_LOAD=false \
-  ghcr.io/dgibbs64/docker-power-draw
+docker stop power-draw && docker rm power-draw
 ```
 
 ### Docker Compose
 
-A `docker-compose.yml` is included. By default it passes `/dev/dri` for Intel/AMD hosts.
-For NVIDIA hosts, remove the `devices` block and uncomment the `deploy` section in the file.
-
-```bash
-docker compose up -d
+```yaml
+services:
+  power-draw:
+    image: ghcr.io/dgibbs64/docker-power-draw:latest
+    container_name: power-draw
+    pull_policy: always
+    restart: unless-stopped
+    stop_grace_period: 30s
+    environment:
+      CPU_WORKERS: 0
+      MEM_PERCENT: 25
+    devices:
+      - /dev/dri:/dev/dri
 ```
+
+Start with `docker compose up -d` and stop with `docker compose down`. A fuller [`docker-compose.yml`](docker-compose.yml), including the NVIDIA option, is in the repository.
 
 ## Environment Variables
 
-| Variable      | Default      | Description                                                                            |
-| ------------- | ------------ | -------------------------------------------------------------------------------------- |
-| `CPU_LOAD`    | `true`       | Run the CPU load                                                                       |
-| `CPU_WORKERS` | `0`          | Number of `stress-ng` CPU workers; `0` uses every core                                 |
-| `CPU_METHOD`  | `matrixprod` | `stress-ng` CPU method; `matrixprod` is one of the most power-hungry                   |
-| `MEM_LOAD`    | `true`       | Run the memory load                                                                    |
-| `MEM_PERCENT` | `25`         | Percentage of RAM the memory load uses                                                 |
-| `GPU_LOAD`    | `true`       | Run the GPU transcode load                                                             |
-| `VIDEO_URL`   | (empty)      | Download a video file to use as the encode source instead of the default synthetic one |
+| Variable      | Default      | Description                                                                 |
+| ------------- | ------------ | --------------------------------------------------------------------------- |
+| `CPU_LOAD`    | `true`       | Run the CPU load                                                            |
+| `CPU_WORKERS` | `0`          | Number of CPU workers; `0` uses every core                                  |
+| `CPU_METHOD`  | `matrixprod` | `stress-ng` CPU method; `matrixprod` is one of the most power-hungry        |
+| `MEM_LOAD`    | `true`       | Run the memory load                                                         |
+| `MEM_PERCENT` | `25`         | Percentage of RAM the memory load uses                                      |
+| `GPU_LOAD`    | `true`       | Run the GPU load, when a supported GPU is found                             |
+| `VIDEO_URL`   | (empty)      | Download a video to encode instead of the built-in synthetic 1080p60 source |
 
-Boolean variables accept `true`/`false`, `yes`/`no`, `on`/`off` or `1`/`0`.
+Booleans accept `true`/`false`, `yes`/`no`, `on`/`off` or `1`/`0`.
 
-Memory adds only a few watts, and a high `MEM_PERCENT` on a host running other services can push them into swap or trigger the OOM killer. Raise it with care.
+To leave headroom on a busy host, give fewer workers than cores, for example `CPU_WORKERS=$(($(nproc) - 2))`.
 
-## GPU Behaviour
+## What Uses the Power
 
-The GPU vendor is read from the render device in `/sys/class/drm`, which works inside containers where `lspci` shows nothing. `lspci` is used as a fallback.
+| Load   | Tool        | Power                                                                           |
+| ------ | ----------- | ------------------------------------------------------------------------------- |
+| CPU    | `stress-ng` | By far the largest: every core runs flat out                                    |
+| GPU    | `ffmpeg`    | Modest: video encoding uses the GPU's media engine, not its 3D or compute cores |
+| Memory | `stress-ng` | Small, a few watts                                                              |
 
-The script attempts GPU load in this order:
+Raise `MEM_PERCENT` with care on a host that runs other services. A high value can push them into swap or trigger the OOM killer, for very little extra power.
 
-1. Intel: Quick Sync (`h264_qsv`, preset `veryslow`, 40 Mbps), falling back to VAAPI if QSV is unavailable at runtime
-2. NVIDIA: NVENC (`h264_nvenc`, preset `p7`, 40 Mbps); detected via the render device, `/dev/nvidia*` device nodes, or `nvidia-smi`
-3. AMD or unidentified vendor: VAAPI (`h264_vaapi`, 40 Mbps) when `/dev/dri` is present
+## GPU Load
 
-If no supported GPU path is available, the GPU load is skipped.
+The GPU vendor is read from the render device in `/sys/class/drm`, which works inside containers where `lspci` shows nothing. The container then runs a continuous 40 Mbps H.264 encode with the first method that works:
 
-Video encoding uses the GPU's dedicated media engine, so it adds less power draw than a full 3D or compute load would.
+| GPU           | Encoder                 | Needs                                                   |
+| ------------- | ----------------------- | ------------------------------------------------------- |
+| Intel         | Quick Sync (`h264_qsv`) | `--device /dev/dri`; falls back to VAAPI if QSV fails   |
+| NVIDIA        | NVENC (`h264_nvenc`)    | `--gpus all` and `nvidia-container-toolkit` on the host |
+| AMD, or other | VAAPI (`h264_vaapi`)    | `--device /dev/dri`                                     |
 
-The default video source is a synthetic 1080p60 stream generated by `ffmpeg`'s `lavfi` filter: no download required, no disk I/O, and consistent load regardless of network availability. Set `VIDEO_URL` to use a real file instead. It is saved to `/data/test.mp4`; mount a volume at `/data` to keep it between restarts.
+If no method works, the GPU load is skipped and the CPU and memory loads still run. The startup log says which path was chosen.
 
-## NVIDIA Setup
+For NVIDIA, install the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) on the host, then pass `--gpus all` or uncomment the `deploy` block in [`docker-compose.yml`](docker-compose.yml). Remove the `devices` block on hosts that have no `/dev/dri`, or the container will not start.
 
-`nvidia-container-toolkit` must be installed on the host. Installation instructions are available in the [NVIDIA Container Toolkit documentation](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
+With `VIDEO_URL` set, the file is saved to `/data/test.mp4`. Mount a volume at `/data` to keep it between restarts.
 
-Once installed, pass `--gpus all` (CLI) or uncomment the `deploy` block in `docker-compose.yml`.
+## Logs
 
-## Shutdown Behaviour
+Once every load has started, the container logs a summary:
 
-`Ctrl+C` (SIGINT) and SIGTERM are trapped for a graceful exit:
+```text
+All load generators running.
+Load summary:
+- CPU:     stress-ng --cpu 0 --cpu-method matrixprod (nice=19)
+- Memory:  stress-ng --vm 1 --vm-bytes 25% (nice=19)
+- GPU:     FFmpeg QSV: synthetic 1080p60 (lavfi) (h264_qsv veryslow, 40M)
+```
 
-- Stops all background `ffmpeg` and `stress-ng` processes
-- Waits for child processes and exits cleanly
+## Stopping
 
-## Building the image
+`docker stop` (SIGTERM) or `Ctrl+C` stops every load and exits with code 0, usually within a second.
+
+The CPU and memory loads also stop by themselves after 24 hours, so a forgotten container doesn't run them forever. The GPU load keeps going until the container stops.
+
+## Building the Image
 
 ```bash
 docker build -t docker-power-draw .
 ```
+
+Pull requests that change the `Dockerfile`, the entrypoint or the publish workflow are built and smoke-tested, but not pushed.
