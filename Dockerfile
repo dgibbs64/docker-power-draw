@@ -12,6 +12,7 @@ LABEL maintainer="Daniel Gibbs <me@danielgibbs.co.uk>" \
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
+# hadolint ignore=DL3008
 RUN echo "**** Install load generators ****" \
   && apt-get update \
   && apt-get install -y --no-install-recommends \
