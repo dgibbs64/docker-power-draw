@@ -6,14 +6,12 @@ services:
     restart: unless-stopped
     stop_grace_period: 30s
     environment:
-      BOINC_PROJECT_URL: ${BOINC_PROJECT_URL:-}
-      BOINC_ACCOUNT_KEY: ${BOINC_ACCOUNT_KEY:-}
-      BOINC_ACCT_MGR_URL: ${BOINC_ACCT_MGR_URL:-}
-      BOINC_ACCT_MGR_EMAIL: ${BOINC_ACCT_MGR_EMAIL:-}
-      BOINC_ACCT_MGR_PASSWORD: ${BOINC_ACCT_MGR_PASSWORD:-}
-      BOINC_BAM_EMAIL: ${BOINC_BAM_EMAIL:-}
-      BOINC_BAM_PASSWORD: ${BOINC_BAM_PASSWORD:-}
-      BOINC_DEFAULT_KEY: ${BOINC_DEFAULT_KEY:-}
+      CPU_LOAD: ${CPU_LOAD:-true}
+      CPU_WORKERS: ${CPU_WORKERS:-0}
+      CPU_METHOD: ${CPU_METHOD:-matrixprod}
+      MEM_LOAD: ${MEM_LOAD:-true}
+      MEM_PERCENT: ${MEM_PERCENT:-25}
+      GPU_LOAD: ${GPU_LOAD:-true}
       VIDEO_URL: ${VIDEO_URL:-}
     # Intel/AMD GPU: pass /dev/dri for VAAPI/QSV hardware encode.
     # Remove this block on NVIDIA-only hosts (no /dev/dri exists there).
@@ -28,9 +26,6 @@ services:
     #         - driver: nvidia
     #           count: all
     #           capabilities: [gpu]
-    # Optional: expose BOINC RPC to host
-    # ports:
-    #   - "31416:31416"
     # Optional: keep downloaded video file between restarts
     # volumes:
-    #   - ./data:/loadburner
+    #   - ./data:/data
